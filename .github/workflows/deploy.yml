@@ -1,23 +1,74 @@
-name: Deploy Day Tracker
-
+name: Manual release
 on:
-  push:
-    branches: [ Main ]
-
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Exact 40-character Main commit to test and package
+        type: string
+        required: true
+      activate:
+        description: Activate an already staged and approved server release
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: countdays-release
+  cancel-in-progress: false
 jobs:
-  deploy:
-    runs-on: ubuntu-latest
+  validate:
+    runs-on: ubuntu-24.04
     steps:
-      - name: Deploy to VPS
-        uses: appleboy/ssh-action@v1.0.3
+      - name: Require the exact selected Main revision
+        env:
+          REVISION: ${{ inputs.revision }}
+        run: |
+          test "$GITHUB_REF" = refs/heads/Main
+          test "$REVISION" = "$GITHUB_SHA"
+  tests:
+    needs: validate
+    uses: ./.github/workflows/ci.yml
+  package:
+    needs: tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          host: ${{ secrets.VPS_HOST }}
-          username: ${{ secrets.VPS_USER }}
-          password: ${{ secrets.VPS_PASSWORD }}
-          script: |
-            cd /opt/daytracker
-            git pull origin Main
-            source venv/bin/activate
-            pip install -r requirements.txt --quiet
-            systemctl restart daytracker
-            echo "Day Tracker deployed successfully"
+          persist-credentials: false
+      - name: Package tracked runtime files only
+        run: |
+          git archive --format=tar.gz --output=release.tar.gz "$GITHUB_SHA" -- app run.py requirements.txt
+          sha256sum release.tar.gz > release.sha256
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: release-${{ github.sha }}
+          path: |
+            release.tar.gz
+            release.sha256
+          if-no-files-found: error
+          retention-days: 7
+  activate:
+    if: inputs.activate && github.ref == 'refs/heads/Main'
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: production
+    steps:
+      - name: Ask the restricted server command to switch a prepared release
+        env:
+          KEY: ${{ secrets.RELEASE_KEY }}
+          HOST: ${{ secrets.RELEASE_HOST }}
+          HOST_KEY: ${{ secrets.RELEASE_KNOWN_HOSTS }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ && -n "$KEY" && -n "$HOST_KEY" ]]
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -f "$dir/key" "$dir/hosts"; rmdir "$dir"' EXIT
+          printf '%s\n' "$KEY" > "$dir/key"
+          printf '%s\n' "$HOST_KEY" > "$dir/hosts"
+          unset KEY HOST_KEY
+          ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$dir/hosts" -o ConnectTimeout=15 -i "$dir/key" \
+            "countdays-release@$HOST" "activate $GITHUB_SHA"
