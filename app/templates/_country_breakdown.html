@@ -2,7 +2,7 @@
 {% if country_breakdown %}
 <div class="card border-0 shadow-sm">
     <div class="card-header bg-light d-flex justify-content-between align-items-center">
-        <h6 class="mb-0"><i class="bi bi-globe2"></i> Midnights by Country</h6>
+        <h6 class="mb-0"><i class="bi bi-globe2"></i> Midnights by Country · completed only</h6>
         <span class="badge bg-secondary">{{ country_breakdown | length }} location{{ 's' if country_breakdown | length != 1 }}</span>
     </div>
     <div class="card-body p-0">
@@ -30,7 +30,7 @@
                             {{ entry.country }}
                         </span>
                         {% if entry.is_uk %}
-                            <span class="badge bg-danger bg-opacity-10 text-danger ms-1" style="font-size:0.65em">HMRC tracked</span>
+                            <span class="badge bg-danger bg-opacity-10 text-danger ms-1" style="font-size:0.65em">UK</span>
                         {% endif %}
                     </td>
                     <td class="text-end fw-bold">
@@ -61,7 +61,7 @@
                     <td class="text-end">{{ total_days }}</td>
                     <td>
                         {% set uk_total = country_breakdown | selectattr('is_uk') | sum(attribute='midnights') %}
-                        {% set non_uk_total = total_days - uk_total %}
+                        {% set non_uk_total = total_days - uk_total - (country_breakdown | selectattr('country', 'equalto', 'Unaccounted') | sum(attribute='midnights')) %}
                         <span class="text-danger"><i class="bi bi-flag-fill"></i> {{ uk_total }} UK</span>
                         &nbsp;·&nbsp;
                         <span class="text-success"><i class="bi bi-geo-alt"></i> {{ non_uk_total }} other</span>
@@ -75,7 +75,7 @@
 <div class="card border-0 shadow-sm">
     <div class="card-body text-center text-muted py-4">
         <i class="bi bi-globe2 fs-3"></i>
-        <p class="mb-0 mt-2">No travel data for this tax year yet.</p>
+        <p class="mb-0 mt-2">No completed nights for this tax year yet.</p>
     </div>
 </div>
 {% endif %}

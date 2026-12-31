@@ -45,7 +45,7 @@
                             <label for="tax_year" class="form-label">Tax Year</label>
                             <select class="form-select" id="tax_year" name="tax_year">
                                 {% for ty in tax_years %}
-                                <option value="{{ ty }}">{{ ty }}</option>
+                                <option value="{{ ty }}"{% if ty == current_tax_year_label %} selected{% endif %}>{{ ty }}</option>
                                 {% endfor %}
                             </select>
                         </div>
@@ -129,8 +129,21 @@
                     {% if f.travel %}
                     {{ f.travel.arrival_date.strftime('%d %b %Y') }} — {{ f.travel.destination_country }}
                     {% else %}
-                    —
+                    Unlinked
                     {% endif %}
+                    <details>
+                        <summary class="small text-primary">Change link</summary>
+                        <form method="post" action="{{ url_for('evidence.change_link', file_id=f.id) }}">
+                            <input type="hidden" name="link_token" value="{{ link_token }}">
+                            <select name="travel_id" aria-label="Trip for {{ f.original_filename }}" class="form-select form-select-sm my-2">
+                                <option value="">Unlinked — keep in vault</option>
+                                {% for t in travels %}
+                                <option value="{{ t.id }}" {% if f.travel_id == t.id %}selected{% endif %}>{{ t.arrival_date }} · {{ t.destination_country }} (#{{ t.id }})</option>
+                                {% endfor %}
+                            </select>
+                            <button class="btn btn-sm btn-primary">Save link</button>
+                        </form>
+                    </details>
                 </td>
                 <td class="small">{{ f.tags or '' }}</td>
                 <td class="small text-monospace" style="max-width:120px;" title="{{ f.file_hash }}">

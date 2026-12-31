@@ -3,21 +3,17 @@ import datetime
 from flask import Blueprint, render_template
 
 from app.config_manager import get_config
-from app.models import db, Travel
+from app.models import Travel
 from app.tax_year import (
     current_tax_year,
     tax_year_range,
     days_remaining_in_tax_year,
     total_days_in_tax_year,
-    next_tax_year,
     _parse_label,
 )
-from app.profiles import get_profile_for_tax_year, compute_risk_status, risk_badge_class
-from app.uk_midnights import (
-    compute_uk_midnights_for_tax_year,
-    compute_country_breakdown,
-    detect_overlaps,
-)
+from app.profiles import get_profile_for_tax_year, risk_badge_class
+from app.uk_midnights import compute_country_breakdown
+from app.ledger import year_ledger, planning_status
 
 dashboard_bp = Blueprint("dashboard", __name__)
 
@@ -28,7 +24,6 @@ def index():
     config = get_config()
     ty = current_tax_year()
     start, end = tax_year_range(ty)
-    today = datetime.date.today()
 
     # Get profile for current tax year
     profile = get_profile_for_tax_year(ty, config)
@@ -51,20 +46,21 @@ def index():
     travels = Travel.query.order_by(Travel.arrival_date).all()
 
     # Compute UK midnights
-    midnight_data = compute_uk_midnights_for_tax_year(ty, travels)
+    midnight_data = year_ledger(ty, travels)
+    today = midnight_data["as_of"]
     midnights_used = midnight_data["total"]
 
     # Per-country breakdown
-    country_breakdown = compute_country_breakdown(midnight_data["day_details"])
+    country_breakdown = compute_country_breakdown(midnight_data["past"])
 
     # Overlap detection
-    overlap_warnings = detect_overlaps(travels)
+    overlap_warnings = midnight_data["overlaps"]
 
     # Risk status
     risk_status = "N/A"
     badge_class = "bg-secondary"
     if profile:
-        risk_status = compute_risk_status(midnights_used, profile)
+        risk_status = planning_status(midnight_data, profile)
         badge_class = risk_badge_class(risk_status)
 
     # Days remaining
@@ -136,6 +132,8 @@ def index():
         first_full=first_full,
         departure_date=departure_date,
         days_to_departure=days_to_departure,
+        ledger=midnight_data,
+        projected_status=planning_status(midnight_data, profile, include_plans=True),
         midnights_used=midnights_used,
         risk_status=risk_status,
         badge_class=badge_class,

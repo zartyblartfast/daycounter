@@ -3,26 +3,10 @@ import datetime
 from flask import Blueprint, render_template, request, redirect, url_for, flash
 
 from app.models import db, Travel
-from app.tax_year import (
-    current_tax_year,
-    tax_year_label,
-    tax_year_range,
-    all_tax_years_between,
-)
+from app.ledger import mismatched
+from app.tax_year import tax_year_range
 
 travels_bp = Blueprint("travels", __name__)
-
-
-def _get_available_tax_years():
-    """Get list of tax years that have travel data, plus current."""
-    travels = Travel.query.order_by(Travel.arrival_date).all()
-    years = set()
-    years.add(current_tax_year())
-    for t in travels:
-        years.add(tax_year_label(t.arrival_date))
-        if t.return_date:
-            years.add(tax_year_label(t.return_date))
-    return sorted(years)
 
 
 def _parse_travel_form(form):
@@ -42,7 +26,11 @@ def _parse_travel_form(form):
     )
     notes = form.get("notes", "").strip() or None
 
-    # Validation: arrival_date must be <= return_date
+    if not destination_country:
+        return None, "Enter a destination. Leave unresolved nights unassigned until confirmed."
+    if mismatched(destination_country, is_uk):
+        return None, "UK Stay does not match the destination. Check the destination and UK Stay box."
+
     if return_date is not None and arrival_date > return_date:
         return None, "Arrival date must be on or before the return date."
 
@@ -60,17 +48,14 @@ def _parse_travel_form(form):
 def list_travels():
     """List all travel records with optional tax year filter."""
     filter_ty = request.args.get("tax_year", "")
-    available_years = _get_available_tax_years()
+    available_years = Travel.available_years()
 
     query = Travel.query.order_by(Travel.arrival_date.desc())
 
     if filter_ty:
         try:
             start, end = tax_year_range(filter_ty)
-            query = query.filter(
-                Travel.arrival_date >= start,
-                Travel.arrival_date <= end,
-            )
+            query = query.filter(Travel.in_period(start, end))
         except ValueError:
             flash(f"Invalid tax year filter: {filter_ty}", "warning")
 
@@ -141,6 +126,9 @@ def delete_travel(travel_id):
     travel = db.session.get(Travel, travel_id)
     if not travel:
         flash("Travel record not found.", "danger")
+    elif travel.evidence_files:
+        flash("This trip has linked evidence. Move or unlink it in the Evidence Vault first.", "warning")
+        return redirect(url_for("evidence.list_evidence", travel_id=travel.id))
     else:
         db.session.delete(travel)
         db.session.commit()

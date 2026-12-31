@@ -4,18 +4,15 @@ import calendar
 from flask import Blueprint, render_template, request
 
 from app.config_manager import get_config
-from app.models import Travel, EvidenceFile
+from app.models import Travel
 from app.tax_year import (
     current_tax_year,
     tax_year_range,
-    tax_year_start,
-    tax_year_end,
-    all_tax_years_between,
     next_tax_year,
-    _parse_label,
 )
-from app.profiles import get_profile_for_tax_year, compute_risk_status, risk_badge_class
-from app.uk_midnights import compute_uk_midnights_for_tax_year, compute_country_breakdown
+from app.profiles import get_profile_for_tax_year, risk_badge_class
+from app.uk_midnights import compute_country_breakdown
+from app.ledger import year_ledger, planning_status
 
 heatmap_bp = Blueprint("heatmap", __name__)
 
@@ -43,10 +40,7 @@ def _build_calendar_data(tax_year_label_str: str, day_status: dict, day_details:
     current_date = start
     while current_date <= end:
         y, m = current_date.year, current_date.month
-        # Determine first and last day of this month within the tax year
-        month_start = max(datetime.date(y, m, 1), start)
         last_day = calendar.monthrange(y, m)[1]
-        month_end = min(datetime.date(y, m, last_day), end)
 
         month_name = f"{calendar.month_name[m]} {y}"
         # Build weeks grid
@@ -101,28 +95,13 @@ def _build_calendar_data(tax_year_label_str: str, day_status: dict, day_details:
 
 
 def _get_available_tax_years():
-    """Get list of tax years with data plus current.
-
-    For open-ended travel (no return date), generates all tax years
-    from arrival through today plus the next tax year for planning.
-    """
-    import datetime as _dt
-    from app.tax_year import tax_year_label as ty_label
-    travels = Travel.query.order_by(Travel.arrival_date).all()
-    years = set()
-    years.add(current_tax_year())
-    for t in travels:
-        years.add(ty_label(t.arrival_date))
-        if t.return_date:
-            years.add(ty_label(t.return_date))
-        else:
-            # Open-ended trip: include all tax years from arrival
-            # through 5 years ahead for long-term planning
-            horizon = current_tax_year()
-            for _ in range(5):
-                horizon = next_tax_year(horizon)
-            span = all_tax_years_between(ty_label(t.arrival_date), horizon)
-            years.update(span)
+    """Include intermediate tax years and preserve the planning horizon."""
+    years = set(Travel.available_years())
+    if Travel.query.filter(Travel.return_date.is_(None)).first():
+        horizon = current_tax_year()
+        for _ in range(5):
+            horizon = next_tax_year(horizon)
+            years.add(horizon)
     return sorted(years)
 
 
@@ -135,30 +114,24 @@ def heatmap_view():
 
     # Get travels and compute midnights
     travels = Travel.query.order_by(Travel.arrival_date).all()
-    midnight_data = compute_uk_midnights_for_tax_year(selected_ty, travels)
+    midnight_data = year_ledger(selected_ty, travels)
 
     # Profile and risk
     profile = get_profile_for_tax_year(selected_ty, config)
     risk_status = "N/A"
     badge_class = "bg-secondary"
     if profile:
-        risk_status = compute_risk_status(midnight_data["total"], profile)
+        risk_status = planning_status(midnight_data, profile)
         badge_class = risk_badge_class(risk_status)
 
     # Evidence counts per date
     evidence_counts = {}
-    for t in travels:
-        if t.evidence_files:
-            if t.arrival_date and t.return_date:
-                d = t.arrival_date
-                while d < t.return_date:
-                    evidence_counts[d] = evidence_counts.get(d, 0) + len(
-                        t.evidence_files
-                    )
-                    d += datetime.timedelta(days=1)
+    attached = {t.id: len(t.evidence_files) for t in travels}
+    for day, detail in midnight_data["day_details"].items():
+        evidence_counts[day] = attached.get(detail["travel_id"], 0)
 
     # Per-country breakdown
-    country_breakdown = compute_country_breakdown(midnight_data["day_details"])
+    country_breakdown = compute_country_breakdown(midnight_data["past"])
 
     # Build calendar grid
     calendar_data = _build_calendar_data(

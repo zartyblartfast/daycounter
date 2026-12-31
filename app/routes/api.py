@@ -1,18 +1,16 @@
 """JSON API endpoints for programmatic access."""
-import datetime
 from flask import Blueprint, jsonify, request
 
 from app.config_manager import get_config
-from app.models import db, Travel, EvidenceFile
+from app.models import Travel
 from app.tax_year import (
     current_tax_year,
     tax_year_range,
     days_remaining_in_tax_year,
     total_days_in_tax_year,
-    tax_year_label,
 )
-from app.profiles import get_profile_for_tax_year, compute_risk_status
-from app.uk_midnights import compute_uk_midnights_for_tax_year
+from app.profiles import get_profile_for_tax_year
+from app.ledger import year_ledger, planning_status
 
 api_bp = Blueprint("api", __name__)
 
@@ -24,13 +22,13 @@ def api_status():
     ty = request.args.get("tax_year", current_tax_year())
 
     travels = Travel.query.order_by(Travel.arrival_date).all()
-    midnight_data = compute_uk_midnights_for_tax_year(ty, travels)
+    midnight_data = year_ledger(ty, travels)
 
     profile = get_profile_for_tax_year(ty, config)
     risk_status = "N/A"
     profile_info = None
     if profile:
-        risk_status = compute_risk_status(midnight_data["total"], profile)
+        risk_status = planning_status(midnight_data, profile)
         profile_info = {
             "name": profile.name,
             "display_name": profile.display_name,
@@ -39,9 +37,25 @@ def api_status():
             "buffer": profile.buffer,
         }
 
+    start, end = tax_year_range(ty)
+    missing = Travel.query.filter(
+        Travel.in_period(start, end),
+        Travel.return_date <= midnight_data["as_of"],
+        ~Travel.evidence_files.any(),
+    ).count()
     return jsonify({
         "tax_year": ty,
+        "projected_status": planning_status(midnight_data, profile, include_plans=True),
+        "trips_without_evidence": missing,
         "midnights_used": midnight_data["total"],
+        "as_of": midnight_data["as_of"].isoformat(),
+        "planned_uk": midnight_data["planned_uk"],
+        "completed": midnight_data["completed"],
+        "gaps": [{"start": g["start"].isoformat(), "end": g["end"].isoformat(), "nights": g["nights"]}
+                 for g in midnight_data["gaps"]],
+        "open_stays": len(midnight_data["open_stays"]),
+        "conflicts": len(midnight_data["overlaps"]) + len(midnight_data["conflicts"]),
+        "needs_review": midnight_data["review"],
         "profile": profile_info,
         "risk_status": risk_status,
         "days_remaining": days_remaining_in_tax_year(ty),
@@ -54,7 +68,7 @@ def api_midnights():
     """Get UK midnight dates for a tax year."""
     ty = request.args.get("tax_year", current_tax_year())
     travels = Travel.query.order_by(Travel.arrival_date).all()
-    midnight_data = compute_uk_midnights_for_tax_year(ty, travels)
+    midnight_data = year_ledger(ty, travels)
 
     return jsonify({
         "tax_year": ty,
@@ -72,10 +86,7 @@ def api_travels():
     if filter_ty:
         try:
             start, end = tax_year_range(filter_ty)
-            query = query.filter(
-                Travel.arrival_date >= start,
-                Travel.arrival_date <= end,
-            )
+            query = query.filter(Travel.in_period(start, end))
         except ValueError:
             pass
 
@@ -101,7 +112,7 @@ def api_heatmap():
     """Get day-by-day status for heatmap rendering."""
     ty = request.args.get("tax_year", current_tax_year())
     travels = Travel.query.order_by(Travel.arrival_date).all()
-    midnight_data = compute_uk_midnights_for_tax_year(ty, travels)
+    midnight_data = year_ledger(ty, travels)
 
     day_data = {}
     for date, status in midnight_data["day_status"].items():

@@ -23,11 +23,11 @@
 <div class="row mb-4">
     <div class="col-12">
         <div class="card border-0 shadow-sm">
-            <div class="card-body d-flex align-items-center justify-content-between">
-                <div class="d-flex align-items-center gap-4">
+            <div class="card-body d-flex align-items-center flex-wrap gap-2 justify-content-between">
+                <div class="d-flex flex-wrap align-items-center gap-3">
                     <div>
-                        <span class="fs-4 fw-bold text-primary">{{ midnight_data.total }}</span>
-                        <span class="text-muted">UK midnights</span>
+                        <span class="fs-4 fw-bold text-primary">{{ midnight_data.total }} completed UK</span>
+                        <span class="text-muted">· {{ midnight_data.planned_uk }} planned UK</span>
                     </div>
                     {% if profile %}
                     <div>
@@ -53,7 +53,9 @@
             <span class="text-muted small">Legend:</span>
             <span><span class="heatmap-cell heatmap-uk d-inline-block"></span> UK midnight</span>
             <span><span class="heatmap-cell heatmap-non-uk d-inline-block"></span> Non-UK</span>
-            <span><span class="heatmap-cell heatmap-unknown d-inline-block"></span> Unknown</span>
+            <span><span class="heatmap-cell heatmap-unknown d-inline-block"></span> Unassigned</span>
+            <span><span class="heatmap-cell heatmap-planned d-inline-block"></span> Planned stay</span>
+            <span><span class="heatmap-cell heatmap-future d-inline-block"></span> Future</span>
             <span><span class="heatmap-cell heatmap-oor d-inline-block"></span> Outside tax year</span>
         </div>
     </div>
@@ -65,7 +67,7 @@
         <div class="alert alert-light border small mb-0">
             <i class="bi bi-eye-fill text-primary"></i>
             <strong>Read-only view</strong> &mdash; this calendar is generated automatically from your <a href="{{ url_for('travels.list_travels') }}">Travel Records</a>.
-            Each day is colour-coded based on whether you were in the UK at midnight.
+            Totals include only completed nights. Planned stays are outlined; open stays are not projected. {% if midnight_data.review %}Provisional totals: review gaps, open stays or conflicts in your records.{% endif %}
             Hover over any day for details. To change the data, add or edit entries on the <a href="{{ url_for('travels.list_travels') }}">Travels</a> page.
         </div>
     </div>
@@ -104,11 +106,13 @@
                                 <div class="heatmap-cell
                                     {% if cell.status == 'uk' %}heatmap-uk
                                     {% elif cell.status == 'non_uk' %}heatmap-non-uk
+                                    {% elif cell.status == 'future' %}heatmap-future
+                                    {% elif cell.status in ['planned_uk', 'planned_non_uk'] %}heatmap-planned
                                     {% elif cell.status == 'out_of_range' %}heatmap-oor
                                     {% else %}heatmap-unknown{% endif %}"
                                     data-bs-toggle="tooltip"
                                     data-bs-placement="top"
-                                    title="{{ cell.date.strftime('%d %b %Y') }} — {{ cell.status | replace('_', ' ') | title }}{% if cell.destination %} ({{ cell.destination }}){% endif %}{% if evidence_counts.get(cell.date) %} | {{ evidence_counts[cell.date] }} evidence{% endif %}">
+                                    title="{{ cell.date.strftime('%d %b %Y') }} — {{ cell.status | replace('_', ' ') | title }}{% if cell.destination %} ({{ cell.destination }}){% endif %}{% if evidence_counts.get(cell.date) %} | Evidence for selected stay: {{ evidence_counts[cell.date] }}{% endif %}">
                                     {{ cell.day }}
                                 </div>
                             </td>
