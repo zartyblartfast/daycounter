@@ -2,7 +2,6 @@
 import pytest
 import os
 import sys
-import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
@@ -12,22 +11,21 @@ from app.config_manager import get_config
 
 
 @pytest.fixture
-def app():
-    """Create a test Flask application."""
-    tmp_db = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
-    tmp_db.close()
-    tmp_vault = tempfile.mkdtemp()
-
-    test_config = {
+def app(tmp_path):
+    """Use pytest's isolated storage and close SQLite handles on Windows."""
+    app = create_app({
         "TESTING": True,
-        "SQLALCHEMY_DATABASE_URI": f"sqlite:///{tmp_db.name}",
-        "VAULT_PATH": tmp_vault,
-        "SECRET_KEY": "test-secret",
-    }
-    app = create_app(test_config)
-    yield app
-
-    os.unlink(tmp_db.name)
+        "SQLALCHEMY_DATABASE_URI": f"sqlite:///{(tmp_path / 'test.db').as_posix()}",
+        "VAULT_PATH": str(tmp_path / "vault"),
+        "SECRET_KEY": os.urandom(32),
+    })
+    try:
+        yield app
+    finally:
+        with app.app_context():
+            db.session.remove()
+            db.engine.dispose()
+        (tmp_path / "test.db").unlink()
 
 
 @pytest.fixture
