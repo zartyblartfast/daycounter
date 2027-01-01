@@ -48,6 +48,12 @@
     color: white;
 }
 
+.heatmap-home {
+    background: repeating-linear-gradient(135deg, #def4ed 0 4px, #c1e6da 4px 6px);
+    color: #064d41;
+    border: 1px solid #76b7a5;
+}
+
 .heatmap-unknown {
     background-color: #ffb74d;
     color: #333;

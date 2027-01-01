@@ -60,6 +60,7 @@ def _build_calendar_data(tax_year_label_str: str, day_status: dict, day_details:
                     "status": status,
                     "destination": detail.get("destination", ""),
                     "travel_id": detail.get("travel_id"),
+                    "inferred": detail.get("inferred", False),
                 }
             else:
                 cell = {
@@ -94,9 +95,9 @@ def _build_calendar_data(tax_year_label_str: str, day_status: dict, day_details:
     return months
 
 
-def _get_available_tax_years():
+def _get_available_tax_years(home_from=None):
     """Include intermediate tax years and preserve the planning horizon."""
-    years = set(Travel.available_years())
+    years = set(Travel.available_years(home_from=home_from))
     if Travel.query.filter(Travel.return_date.is_(None)).first():
         horizon = current_tax_year()
         for _ in range(5):
@@ -110,11 +111,11 @@ def heatmap_view():
     """Render the heatmap page."""
     config = get_config()
     selected_ty = request.args.get("tax_year", current_tax_year())
-    available_years = _get_available_tax_years()
+    available_years = _get_available_tax_years(config.get("iom_home_from"))
 
     # Get travels and compute midnights
     travels = Travel.query.order_by(Travel.arrival_date).all()
-    midnight_data = year_ledger(selected_ty, travels)
+    midnight_data = year_ledger(selected_ty, travels, config=config)
 
     # Profile and risk
     profile = get_profile_for_tax_year(selected_ty, config)

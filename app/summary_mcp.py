@@ -37,28 +37,31 @@ def read_summary(source):
         conn.execute("BEGIN")
         config = json.loads(conn.execute("SELECT data FROM config WHERE id=1").fetchone()[0])
         rows = conn.execute(
-            """SELECT id, arrival_date, return_date, destination_country, is_uk,
+            """SELECT id, departure_date, arrival_date, return_date, destination_country, is_uk,
                       NOT EXISTS (SELECT 1 FROM evidence_file WHERE travel_id = travel.id)
-               FROM travel WHERE arrival_date <= ? AND (return_date IS NULL OR return_date >= ?)
-               ORDER BY arrival_date, id""", (end.isoformat(), since.isoformat())
+               FROM travel WHERE (arrival_date <= ? OR departure_date <= ?)
+                 AND (return_date IS NULL OR return_date >= ?)
+               ORDER BY arrival_date, id""", (end.isoformat(), end.isoformat(), since.isoformat())
         )
-        trips = [SimpleNamespace(id=i, arrival_date=date.fromisoformat(a),
+        trips = [SimpleNamespace(id=i, departure_date=date.fromisoformat(depart),
+                                 arrival_date=date.fromisoformat(a),
                                  return_date=date.fromisoformat(b) if b else None,
                                  destination_country=c, is_uk=bool(u), missing=m)
-                 for i, a, b, c, u, m in rows]
+                 for i, depart, a, b, c, u, m in rows]
     profile = get_profile_for_tax_year(year, config)
-    current = year_ledger(year, trips, today=today)
+    current = year_ledger(year, trips, config=config, today=today)
     conflicts = len(current["conflicts"]) + len(current["overlaps"])
     historical = {}
     if week < start:
-        previous = year_ledger(tax_year.tax_year_label(week), trips, today=today)
+        previous = year_ledger(tax_year.tax_year_label(week), trips, config=config, today=today)
         historical.update(previous["past"])
         # Ends are exclusive. Anything continuing past 6 April is already counted above.
         conflicts += sum(1 for t in previous["conflicts"]
                          if t.return_date and max(week, t.arrival_date) < t.return_date <= start)
         conflicts += sum(week < w["overlap_end"] <= start for w in previous["overlaps"])
     historical.update(current["past"])
-    last_week, _ = coverage({d: e for d, e in historical.items() if week <= d < today})
+    recent = {d: e for d, e in historical.items() if week <= d < today}
+    last_week, _ = coverage(recent)
     # Date-only return records: allow two full calendar days after the return day.
     missing = [t for t in trips if t.missing and t.return_date and t.return_date <= today]
     due = sum(t.return_date < today - timedelta(days=2) for t in missing)
@@ -69,6 +72,8 @@ def read_summary(source):
         "tax_year": year, "as_of": today.isoformat(), "timezone": "Europe/London",
         "completed": current["completed"], "planned_uk": current["planned_uk"],
         "last_7_completed_nights": last_week,
+        "inferred_iom": current["inferred_iom"],
+        "last_7_inferred_iom": sum(bool(e.get("inferred")) for e in recent.values()),
         "target": target, "planning_status": planning_status(current, profile),
         "including_plans": planning_status(current, profile, include_plans=True),
         "gaps": [{"start": g["start"].isoformat(), "end": g["end"].isoformat(),
@@ -127,6 +132,7 @@ def build_server(*, source, issuer, resource, owner, client, public_key, mode):
                                               idempotentHint=True, openWorldHint=False))
     def countdays_summary() -> dict[str, object]:
         """Current UK tax year and last seven completed nights, London time. Planning only.
+        Inferred IoM counts are subsets of Isle of Man totals, not independent evidence.
         Check mode and as_of before reporting. For demo, stale or failed reads, never report
         live status. Evidence follow-ups allow two clear days after return, not proof of travel.
         """

@@ -22,7 +22,7 @@ def api_status():
     ty = request.args.get("tax_year", current_tax_year())
 
     travels = Travel.query.order_by(Travel.arrival_date).all()
-    midnight_data = year_ledger(ty, travels)
+    midnight_data = year_ledger(ty, travels, config=config)
 
     profile = get_profile_for_tax_year(ty, config)
     risk_status = "N/A"
@@ -51,6 +51,7 @@ def api_status():
         "as_of": midnight_data["as_of"].isoformat(),
         "planned_uk": midnight_data["planned_uk"],
         "completed": midnight_data["completed"],
+        "inferred_iom": midnight_data["inferred_iom"],
         "gaps": [{"start": g["start"].isoformat(), "end": g["end"].isoformat(), "nights": g["nights"]}
                  for g in midnight_data["gaps"]],
         "open_stays": len(midnight_data["open_stays"]),
@@ -68,7 +69,7 @@ def api_midnights():
     """Get UK midnight dates for a tax year."""
     ty = request.args.get("tax_year", current_tax_year())
     travels = Travel.query.order_by(Travel.arrival_date).all()
-    midnight_data = year_ledger(ty, travels)
+    midnight_data = year_ledger(ty, travels, config=get_config())
 
     return jsonify({
         "tax_year": ty,
@@ -112,7 +113,7 @@ def api_heatmap():
     """Get day-by-day status for heatmap rendering."""
     ty = request.args.get("tax_year", current_tax_year())
     travels = Travel.query.order_by(Travel.arrival_date).all()
-    midnight_data = year_ledger(ty, travels)
+    midnight_data = year_ledger(ty, travels, config=get_config())
 
     day_data = {}
     for date, status in midnight_data["day_status"].items():
@@ -121,6 +122,7 @@ def api_heatmap():
             "status": status,
             "destination": detail.get("destination", ""),
             "travel_id": detail.get("travel_id"),
+            "inferred": detail.get("inferred", False),
         }
 
     return jsonify({

@@ -123,6 +123,12 @@ Backups are stored in `/opt/daytracker/backups/` and include:
 
 Access Settings via the web UI or edit the config directly.
 
+### Optional Isle of Man home base
+
+Set the first night at home in **Settings** to track trips away instead of recording every return as a new stay. Leave it blank for explicit records only. From the selected date, an uncovered completed night counts as inferred home unless it falls between departure and arrival. Trips take priority; the return night is outside the trip. Open stays still need review. Log all travel away, including travel outside the UK.
+
+Changing or clearing this date recalculates history without creating travel or evidence records. Saved statements are snapshots: generate a new statement to reflect later changes. Inferred nights are not independent proof of presence and do not change UK midnight rules or configured SRT thresholds.
+
 ### Key Settings
 
 | Setting | Description | Example |

@@ -17,7 +17,8 @@
     <div class="col-12">
         <div class="alert alert-light border small mb-0">
             <i class="bi bi-pencil-square text-success"></i>
-            <strong>Primary data entry</strong> &mdash; log every trip here. The <a href="{{ url_for('dashboard.index') }}">Dashboard</a> and <a href="{{ url_for('heatmap.heatmap_view') }}">Heatmap</a> update automatically from these records.
+            {% if home_from %}<strong>Log trips away from the Isle of Man.</strong> From {{ home_from }}, home nights resume on your return date. No need to enter a separate stay at home. <a href="{{ url_for('settings.settings_page') }}">Home base settings</a>.
+            {% else %}<strong>Primary data entry</strong> &mdash; log every trip here.{% endif %} The <a href="{{ url_for('dashboard.index') }}">Dashboard</a> and <a href="{{ url_for('heatmap.heatmap_view') }}">Heatmap</a> update automatically from these records.
             <ul class="mb-0 mt-1">
                 <li>Mark trips to the <strong>UK</strong> so midnight counts are calculated correctly.</li>
                 <li><strong>Future trips</strong> are supported &mdash; enter planned travel in advance for forecasting.</li>

@@ -49,10 +49,11 @@
 <!-- Legend -->
 <div class="row mb-3">
     <div class="col-12">
-        <div class="d-flex gap-3 align-items-center">
+        <div class="d-flex flex-wrap gap-3 align-items-center">
             <span class="text-muted small">Legend:</span>
             <span><span class="heatmap-cell heatmap-uk d-inline-block"></span> UK midnight</span>
-            <span><span class="heatmap-cell heatmap-non-uk d-inline-block"></span> Non-UK</span>
+            <span><span class="heatmap-cell heatmap-non-uk d-inline-block"></span> Recorded non-UK</span>
+            {% if midnight_data.home_from %}<span><span class="heatmap-cell heatmap-home d-inline-block"></span> Inferred home · Isle of Man ({{ midnight_data.inferred_iom }})</span>{% endif %}
             <span><span class="heatmap-cell heatmap-unknown d-inline-block"></span> Unassigned</span>
             <span><span class="heatmap-cell heatmap-planned d-inline-block"></span> Planned stay</span>
             <span><span class="heatmap-cell heatmap-future d-inline-block"></span> Future</span>
@@ -105,6 +106,7 @@
                             <td>
                                 <div class="heatmap-cell
                                     {% if cell.status == 'uk' %}heatmap-uk
+                                    {% elif cell.inferred %}heatmap-home
                                     {% elif cell.status == 'non_uk' %}heatmap-non-uk
                                     {% elif cell.status == 'future' %}heatmap-future
                                     {% elif cell.status in ['planned_uk', 'planned_non_uk'] %}heatmap-planned
@@ -112,7 +114,7 @@
                                     {% else %}heatmap-unknown{% endif %}"
                                     data-bs-toggle="tooltip"
                                     data-bs-placement="top"
-                                    title="{{ cell.date.strftime('%d %b %Y') }} — {{ cell.status | replace('_', ' ') | title }}{% if cell.destination %} ({{ cell.destination }}){% endif %}{% if evidence_counts.get(cell.date) %} | Evidence for selected stay: {{ evidence_counts[cell.date] }}{% endif %}">
+                                    title="{{ cell.date.strftime('%d %b %Y') }} — {% if cell.inferred %}Inferred home{% else %}{{ cell.status | replace('_', ' ') | title }}{% endif %}{% if cell.destination %} ({{ cell.destination }}){% endif %}{% if evidence_counts.get(cell.date) %} | Evidence for selected stay: {{ evidence_counts[cell.date] }}{% endif %}">
                                     {{ cell.day }}
                                 </div>
                             </td>

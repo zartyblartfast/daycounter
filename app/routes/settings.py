@@ -32,6 +32,9 @@ def save_settings():
                 raise ValueError(f"Invalid tax year format: {first_full}")
 
         new_data = {}
+        if "iom_home_from" in request.form:
+            home = request.form["iom_home_from"].strip()
+            new_data["iom_home_from"] = datetime.date.fromisoformat(home).isoformat() if home else ""
         if departure_date:
             new_data["departure_date"] = departure_date
         if first_full:

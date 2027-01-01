@@ -214,3 +214,65 @@ def test_statement_fallback_and_no_overwrite(client, monkeypatch):
         assert hashlib.sha256(html.read_bytes()).hexdigest() == saved.file_hash
         with client.get(f"/reports/download/{saved.id}") as download:
             assert download.data == html.read_bytes()
+
+
+def test_home_base_only_fills_uncovered_completed_nights(client):
+    trip(client, "2026-04-08", "2026-04-10", "Isle of Man", False)
+    trip(client, "2026-04-11", "2026-04-13")
+    trip(client, "2026-04-14", "2026-04-15", "France", False)
+    trip(client, "2026-04-17", "2026-04-19")
+    before = client.get("/api/travels").json
+    client.post("/settings/save", data={"iom_home_from": "2026-04-08"})
+    status = client.get("/api/status").json
+    assert status["completed"] == dict(uk=2, isle_of_man=5, other=1, unassigned=2)
+    assert status["inferred_iom"] == 3
+    assert status["planned_uk"] == 2
+    assert status["gaps"] == [dict(start="2026-04-06", end="2026-04-07", nights=2)]
+    assert client.get("/api/travels").json == before
+    client.post("/settings/save", data={"iom_home_from": "invalid"})
+    assert client.get("/api/status").json == status
+    client.post("/settings/save", data={"iom_home_from": ""})
+    assert client.get("/api/status").json["completed"]["unassigned"] == 5
+
+
+def test_home_base_provenance_and_planning(client):
+    client.post("/settings/save", data={"iom_home_from": "2026-04-01"})
+    trip(client, "2026-04-06", "2026-04-09", "Isle of Man", False)
+    trip(client, "2026-04-09", "2026-04-11")
+    trip(client, "2026-04-18", "2026-05-20")
+    status = client.get("/api/status").json
+    assert not status["needs_review"] and status["risk_status"] == "GREEN"
+    assert status["projected_status"] == "RED"
+    days = client.get("/api/heatmap").json["days"]
+    assert days["2026-04-11"] == dict(status="non_uk", destination="Isle of Man",
+                                      travel_id=None, inferred=True)
+    for day in ("06", "09", "16", "18"):
+        assert not days["2026-04-" + day].get("inferred")
+    assert 'name="iom_home_from"' in client.get("/settings/").text
+    assert "Log trips away" in client.get("/travels/").text
+    assert "3 recorded" in client.get("/").text
+    assert "5 inferred" in client.get("/").text
+    assert "heatmap-home" in client.get("/heatmap/").text
+    statement = _generate_statement_html("2026-2027")
+    assert "5 inferred" in statement and "3 recorded" in statement
+    assert "not independent evidence" in statement
+
+
+def test_home_base_does_not_hide_transit_or_open_stay(client):
+    client.post("/settings/save", data={"iom_home_from": "2026-04-01"})
+    client.post("/travels/add", data=dict(departure_date="2026-04-10", arrival_date="2026-04-11",
+                                          destination_country="UK", is_uk="on"))
+    status = client.get("/api/status").json
+    assert status["completed"] == dict(uk=5, isle_of_man=4, other=0, unassigned=1)
+    assert status["open_stays"] == 1 and status["needs_review"]
+    assert status["gaps"][0]["start"] == "2026-04-10"
+
+
+def test_home_base_includes_years_without_trips(client):
+    client.post("/settings/save", data={"iom_home_from": "2024-05-01"})
+    for path in ("/heatmap/", "/reports/"):
+        html = client.get(path).text
+        assert 'value="2024-2025"' in html and 'value="2025-2026"' in html
+    status = client.get("/api/status?tax_year=2025-2026").json
+    assert status["inferred_iom"] == 365 and not status["needs_review"]
+    assert "Missing nights have no assumed location" not in client.get("/").text

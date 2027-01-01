@@ -68,9 +68,12 @@ class Travel(db.Model):
         )
 
     @classmethod
-    def available_years(cls):
+    def available_years(cls, *, home_from=None):
         from app.tax_year import current_tax_year, tax_year_label, all_tax_years_between
         years = {current_tax_year()}
+        if home_from:
+            first_home = tax_year_label(datetime.date.fromisoformat(home_from))
+            years.update(all_tax_years_between(first_home, current_tax_year()))
         for stay in cls.query.all():
             first = tax_year_label(stay.arrival_date)
             last = tax_year_label(stay.return_date) if stay.return_date else current_tax_year()

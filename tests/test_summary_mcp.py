@@ -164,3 +164,45 @@ def test_first_morning_rollover_does_not_hide_missing_evidence(data, monkeypatch
     monkeypatch.setattr(tax_year, "london_today", lambda: date(2027, 4, 11))
     # The return on the first morning of the window still needs following up.
     assert read_summary(data)["evidence_followups"] == 3
+
+
+def test_home_base_splits_week_and_year_without_exposing_settings(tmp_path, monkeypatch):
+    import sqlite3
+    from contextlib import closing
+
+    source = _april_data(tmp_path, monkeypatch, [(2, 4, "UK", True), (6, 7, "IOM", False)])
+    with closing(sqlite3.connect(source)) as conn:
+        conn.execute("UPDATE config SET data=json_set(data, '$.iom_home_from', '2027-04-01')")
+        conn.execute("UPDATE travel SET departure_date='2027-04-05' WHERE arrival_date='2027-04-06'")
+        conn.commit()
+    before = source.read_bytes()
+    result = read_summary(source)
+    assert result["completed"] == dict(uk=0, isle_of_man=2, other=0, unassigned=0)
+    assert result["last_7_completed_nights"] == dict(uk=2, isle_of_man=4, other=0, unassigned=1)
+    assert result["inferred_iom"] == 1 and result["last_7_inferred_iom"] == 3
+    assert "2027-04-01" not in json.dumps(result) and "iom_home_from" not in result
+    assert source.read_bytes() == before
+
+
+def test_home_base_excludes_transit_arriving_next_tax_year(tmp_path, monkeypatch):
+    import sqlite3
+    from contextlib import closing
+
+    source = _april_data(tmp_path, monkeypatch, [(1, 4, "IOM", False), (6, 7, "UK", True)])
+    monkeypatch.setattr(tax_year, "london_today", lambda: date(2027, 4, 5))
+    with closing(sqlite3.connect(source)) as conn:
+        conn.execute("UPDATE config SET data=json_set(data, '$.iom_home_from', '2027-04-04', "
+                     "'$.first_full_nonresident_tax_year', '2026-2027')")
+        # Record every earlier night so only the transit can trigger review.
+        conn.execute("UPDATE travel SET departure_date='2026-04-06', arrival_date='2026-04-06' "
+                     "WHERE arrival_date='2027-04-01'")
+        conn.execute("UPDATE travel SET departure_date='2027-04-04' WHERE arrival_date='2027-04-06'")
+        conn.commit()
+
+    result = read_summary(source)
+    assert result["gaps"] == [dict(start="2027-04-04", end="2027-04-04", nights=1)]
+    assert result["completed"]["unassigned"] == result["last_7_completed_nights"]["unassigned"] == 1
+    assert result["inferred_iom"] == result["last_7_inferred_iom"] == 0
+    assert result["conflicts"] == result["open_stays"] == result["evidence_followups"] == 0
+    assert result["needs_review"] is True
+    assert result["planning_status"] == result["including_plans"] == "REVIEW"
