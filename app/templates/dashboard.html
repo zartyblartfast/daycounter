@@ -23,9 +23,6 @@
             </div></div>
             {% endfor %}
         </dl>
-        {% if ledger.home_from %}
-        <p class="small mb-2"><strong>Isle of Man:</strong> {{ ledger.completed.isle_of_man - ledger.inferred_iom }} recorded · {{ ledger.inferred_iom }} inferred from your <a href="{{ url_for('settings.settings_page') }}">home base</a>. Remember to log every trip away.</p>
-        {% endif %}
         <p class="mb-2"><strong>{{ ledger.planned_uk }} planned UK nights</strong> from tonight to 5 April · {{ ledger.total + ledger.planned_uk }} UK nights including plans</p>
         {% if profile and ledger.planned_uk and projected_status in ['AMBER', 'RED'] %}
         <p class="alert alert-warning mb-2">Including plans, your UK count {{ 'reaches or exceeds' if projected_status == 'RED' else 'is close to' }} your target of {{ profile.target_midnights }} nights.</p>

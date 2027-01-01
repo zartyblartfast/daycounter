@@ -64,7 +64,7 @@
                         {% set non_uk_total = total_days - uk_total - (country_breakdown | selectattr('country', 'equalto', 'Unaccounted') | sum(attribute='midnights')) %}
                         <span class="text-danger"><i class="bi bi-flag-fill"></i> {{ uk_total }} UK</span>
                         &nbsp;·&nbsp;
-                        <span class="text-success"><i class="bi bi-geo-alt"></i> {{ non_uk_total }} other</span>
+                        <span class="text-success"><i class="bi bi-geo-alt"></i> {{ non_uk_total }} non-UK</span>
                     </td>
                 </tr>
             </tfoot>

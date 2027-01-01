@@ -58,6 +58,9 @@ def year_ledger(year, travels, *, config, today=None):
     home_from = date.fromisoformat(home_from) if home_from else None
     past = {d: entry for d, entry in days.items() if d < today}
     for d, entry in days.items():
+        # Group island aliases under one label without editing the travel record.
+        if entry["status"] == "non_uk" and location(entry["destination"]) == "isle_of_man":
+            entry["destination"] = "Isle of Man"
         if d >= today:
             status = entry["status"]
             entry["status"] = "future" if status == "unknown" else "planned_" + status

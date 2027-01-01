@@ -60,7 +60,6 @@ def _build_calendar_data(tax_year_label_str: str, day_status: dict, day_details:
                     "status": status,
                     "destination": detail.get("destination", ""),
                     "travel_id": detail.get("travel_id"),
-                    "inferred": detail.get("inferred", False),
                 }
             else:
                 cell = {

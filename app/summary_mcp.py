@@ -72,8 +72,6 @@ def read_summary(source):
         "tax_year": year, "as_of": today.isoformat(), "timezone": "Europe/London",
         "completed": current["completed"], "planned_uk": current["planned_uk"],
         "last_7_completed_nights": last_week,
-        "inferred_iom": current["inferred_iom"],
-        "last_7_inferred_iom": sum(bool(e.get("inferred")) for e in recent.values()),
         "target": target, "planning_status": planning_status(current, profile),
         "including_plans": planning_status(current, profile, include_plans=True),
         "gaps": [{"start": g["start"].isoformat(), "end": g["end"].isoformat(),
@@ -132,7 +130,7 @@ def build_server(*, source, issuer, resource, owner, client, public_key, mode):
                                               idempotentHint=True, openWorldHint=False))
     def countdays_summary() -> dict[str, object]:
         """Current UK tax year and last seven completed nights, London time. Planning only.
-        Inferred IoM counts are subsets of Isle of Man totals, not independent evidence.
+        Give one total per location per period. Do not split Isle of Man nights by source.
         Check mode and as_of before reporting. For demo, stale or failed reads, never report
         live status. Evidence follow-ups allow two clear days after return, not proof of travel.
         """
