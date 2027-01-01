@@ -21,6 +21,12 @@
             </div>
             <div class="card-body">
                 <form method="post" action="{{ url_for('settings.save_settings') }}">
+                    <div class="mb-4">
+                        <label for="iom_home_from" class="form-label fw-semibold">Home base · Isle of Man from</label>
+                        <input type="date" class="form-control" id="iom_home_from" name="iom_home_from"
+                               aria-describedby="home-note" value="{{ config.get('iom_home_from', '') }}">
+                        <div class="form-text" id="home-note">Enter the first night you lived on the island. From that date, completed nights outside recorded trips count as home, except overnight travel. Log every trip away. Clear the date to switch this off. No travel records are added or changed.</div>
+                    </div>
                     <!-- Departure Details -->
                     <h6 class="border-bottom pb-2 mb-3">Departure Details</h6>
                     <div class="row mb-4">

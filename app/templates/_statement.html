@@ -39,6 +39,9 @@
         <h2 style="margin-top:0; border:none;">Summary</h2>
         <table>
             <tr><td><strong>Total UK Midnights</strong></td><td><strong>{{ midnight_data.total }}</strong></td></tr>
+            <tr><td>Isle of Man midnights</td><td>{{ midnight_data.completed.isle_of_man }} ({{ midnight_data.completed.isle_of_man - midnight_data.inferred_iom }} recorded, {{ midnight_data.inferred_iom }} inferred)</td></tr>
+            <tr><td>Other locations</td><td>{{ midnight_data.completed.other }}</td></tr>
+            <tr><td>Unassigned</td><td>{{ midnight_data.completed.unassigned }}</td></tr>
             {% if profile %}
             <tr><td>Operational Profile</td><td>{{ profile.display_name }}</td></tr>
             <tr><td>Target Midnights</td><td>{{ profile.target_midnights }}</td></tr>
@@ -50,6 +53,9 @@
             </tr>
             {% endif %}
         </table>
+        {% if midnight_data.home_from %}
+        <p>Home base: Isle of Man from {{ midnight_data.home_from.strftime('%d %b %Y') }}. Inferred nights are completed nights outside recorded stays and known transit intervals. They depend on all trips being logged and are not independent evidence of presence.</p>
+        {% endif %}
         <p><em>Planning basis: accommodation tie only; no UK workdays assumed; targets include safety buffer.</em></p>
     </div>
 

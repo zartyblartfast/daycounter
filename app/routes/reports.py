@@ -61,7 +61,7 @@ def _generate_statement_html(tax_year_label_str: str) -> str:
     start, end = tax_year_range(tax_year_label_str)
 
     travels = Travel.query.order_by(Travel.arrival_date).all()
-    midnight_data = year_ledger(tax_year_label_str, travels)
+    midnight_data = year_ledger(tax_year_label_str, travels, config=config)
 
     profile = get_profile_for_tax_year(tax_year_label_str, config)
     risk_status = "N/A"
@@ -122,11 +122,12 @@ def list_reports():
     statements = AnnualStatement.query.order_by(
         AnnualStatement.generated_at.desc()
     ).all()
-    available_years = Travel.available_years()
+    available_years = Travel.available_years(home_from=get_config().get("iom_home_from"))
 
     return render_template(
         "reports.html",
         statements=statements,
+        current_year=current_tax_year(),
         available_years=available_years,
     )
 

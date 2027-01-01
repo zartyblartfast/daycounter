@@ -46,7 +46,7 @@ def index():
     travels = Travel.query.order_by(Travel.arrival_date).all()
 
     # Compute UK midnights
-    midnight_data = year_ledger(ty, travels)
+    midnight_data = year_ledger(ty, travels, config=config)
     today = midnight_data["as_of"]
     midnights_used = midnight_data["total"]
 

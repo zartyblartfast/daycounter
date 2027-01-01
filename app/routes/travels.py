@@ -2,6 +2,7 @@
 import datetime
 from flask import Blueprint, render_template, request, redirect, url_for, flash
 
+from app.config_manager import get_config
 from app.models import db, Travel
 from app.ledger import mismatched
 from app.tax_year import tax_year_range
@@ -64,6 +65,7 @@ def list_travels():
     return render_template(
         "travels.html",
         travels=travels,
+        home_from=get_config().get("iom_home_from"),
         filter_ty=filter_ty,
         available_years=available_years,
     )

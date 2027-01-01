@@ -22,7 +22,7 @@
                             <label for="tax_year" class="form-label">Tax Year</label>
                             <select class="form-select" id="tax_year" name="tax_year">
                                 {% for yr in available_years %}
-                                <option value="{{ yr }}">{{ yr }}</option>
+                                <option value="{{ yr }}"{% if yr == current_year %} selected{% endif %}>{{ yr }}</option>
                                 {% endfor %}
                             </select>
                         </div>

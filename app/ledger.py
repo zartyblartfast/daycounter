@@ -1,5 +1,5 @@
 """One London-local cutoff for the dashboard, statements and APIs."""
-from datetime import timedelta
+from datetime import date, timedelta
 
 from app import tax_year
 from app.profiles import compute_risk_status
@@ -40,7 +40,7 @@ def coverage(past):
     return counts, gaps
 
 
-def year_ledger(year, travels, *, today=None):
+def year_ledger(year, travels, *, config, today=None):
     today = today or tax_year.london_today()
     start, end = tax_year.tax_year_range(year)
     relevant = [t for t in travels if t.arrival_date <= end and
@@ -54,11 +54,22 @@ def year_ledger(year, travels, *, today=None):
     overlaps = [w for w in detect_overlaps(relevant, today=today)
                 if w["overlap_start"] <= end and w["overlap_end"] > start]
     days = raw["day_details"]
+    home_from = config.get("iom_home_from")
+    home_from = date.fromisoformat(home_from) if home_from else None
     past = {d: entry for d, entry in days.items() if d < today}
     for d, entry in days.items():
         if d >= today:
             status = entry["status"]
             entry["status"] = "future" if status == "unknown" else "planned_" + status
+    if home_from:
+        # A night between departure and arrival is not necessarily a night at home.
+        transit = [(t.departure_date, t.arrival_date) for t in travels
+                   if t.departure_date < t.arrival_date and t.arrival_date > start
+                   and t.departure_date <= end]
+        for day, entry in past.items():
+            if (day >= home_from and entry["status"] == "unknown"
+                    and not any(left <= day < right for left, right in transit)):
+                entry.update(status="non_uk", destination="Isle of Man", inferred=True)
     counts, gaps = coverage(past)
     uk_dates = [d for d in raw["uk_midnight_dates"] if d < today]
     return {
@@ -70,6 +81,8 @@ def year_ledger(year, travels, *, today=None):
         "day_status": {d: e["status"] for d, e in days.items()},
         "past": past,
         "completed": counts,
+        "home_from": home_from,
+        "inferred_iom": sum(bool(e.get("inferred")) for e in past.values()),
         "gaps": gaps,
         "open_stays": opened,
         "overlaps": overlaps,
