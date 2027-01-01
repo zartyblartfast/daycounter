@@ -137,7 +137,7 @@
                             <td class="text-end">{{ profile.target_midnights }}</td>
                         </tr>
                         <tr>
-                            <td>Configured limit</td>
+                            <td>Statutory Limit</td>
                             <td class="text-end">{{ profile.stat_limit_midnights }}</td>
                         </tr>
                         {% if not ledger.review and ledger.past %}
@@ -149,7 +149,7 @@
                             </td>
                         </tr>
                         <tr>
-                            <td>Remaining to configured limit</td>
+                            <td>Remain to Statutory Limit</td>
                             <td class="text-end">{{ profile.stat_limit_midnights - midnights_used }}</td>
                         </tr>
                         {% endif %}
