@@ -250,11 +250,13 @@ def test_home_base_provenance_and_planning(client):
         assert not days["2026-04-" + day].get("inferred")
     assert 'name="iom_home_from"' in client.get("/settings/").text
     assert "Log trips away" in client.get("/travels/").text
-    assert "3 recorded" in client.get("/").text
-    assert "5 inferred" in client.get("/").text
-    assert "heatmap-home" in client.get("/heatmap/").text
+    assert status["completed"]["isle_of_man"] == 8
+    dashboard = client.get("/").text
+    assert "Isle of Man</dt>" in dashboard and ">8</dd>" in dashboard
+    assert "inferred" not in dashboard.lower() and "3 recorded" not in dashboard
     statement = _generate_statement_html("2026-2027")
-    assert "5 inferred" in statement and "3 recorded" in statement
+    assert "Isle of Man midnights</td><td>8</td>" in statement
+    assert "inferred" not in statement.lower() and "3 recorded" not in statement
     assert "not independent evidence" in statement
 
 
@@ -276,3 +278,18 @@ def test_home_base_includes_years_without_trips(client):
     status = client.get("/api/status?tax_year=2025-2026").json
     assert status["inferred_iom"] == 365 and not status["needs_review"]
     assert "Missing nights have no assumed location" not in client.get("/").text
+
+
+def test_one_iom_colour_and_country_even_with_short_names(client):
+    client.post("/settings/save", data={"iom_home_from": "2026-04-06"})
+    trip(client, "2026-04-06", "2026-04-08", "I.O.M.", False)
+    trip(client, "2026-04-08", "2026-04-09", "France", False)
+    trip(client, "2026-04-16", "2026-04-18", "Isle of Man", False)
+    calendar = client.get("/heatmap/").text
+    assert "inferred" not in calendar.lower() and "heatmap-home" not in calendar
+    assert calendar.count("heatmap-iom") == 10  # nine completed nights and the key
+    assert calendar.count("heatmap-other") == 2  # France and the key
+    assert "06 Apr 2026 — Isle of Man" in calendar and "15 Apr 2026 — Isle of Man" in calendar
+    assert "16 Apr 2026 — Planned" in calendar
+    assert "I.O.M." not in calendar and "I.O.M." in client.get("/travels/").text
+    assert "I.O.M." not in client.get("/").text.split("Midnights by Country")[-1].split("</table>")[0]
