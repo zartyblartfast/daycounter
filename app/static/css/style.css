@@ -101,3 +101,5 @@ span.heatmap-cell {
         font-size: 0.6rem;
     }
 }
+.heatmap-future { background: #fff; color: #65717e; border: 1px solid #c8d1db; }
+.heatmap-planned { background: #e6efff; color: #1648a3; border: 1px dashed #1648a3; }

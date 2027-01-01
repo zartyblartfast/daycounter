@@ -50,16 +50,35 @@ class Travel(db.Model):
     return_date = db.Column(db.Date, nullable=True)
     notes = db.Column(db.Text, nullable=True)
     created_at = db.Column(
-        db.DateTime, default=lambda: datetime.datetime.utcnow()
+        db.DateTime, default=lambda: datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
     )
     updated_at = db.Column(
         db.DateTime,
-        default=lambda: datetime.datetime.utcnow(),
-        onupdate=lambda: datetime.datetime.utcnow(),
+        default=lambda: datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None),
+        onupdate=lambda: datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None),
     )
 
+    @classmethod
+    def in_period(cls, start, end):
+        """Include arrivals (even day trips) and stays carried into the period."""
+        from app.tax_year import london_today
+        return (cls.arrival_date <= end) & (
+            (cls.arrival_date >= start) | (cls.return_date > start) |
+            (cls.return_date.is_(None) & (start <= london_today()))
+        )
+
+    @classmethod
+    def available_years(cls):
+        from app.tax_year import current_tax_year, tax_year_label, all_tax_years_between
+        years = {current_tax_year()}
+        for stay in cls.query.all():
+            first = tax_year_label(stay.arrival_date)
+            last = tax_year_label(stay.return_date) if stay.return_date else current_tax_year()
+            years.update(all_tax_years_between(first, max(first, last)))
+        return sorted(years)
+
     evidence_files = db.relationship(
-        "EvidenceFile", backref="travel", lazy=True, cascade="all, delete-orphan"
+        "EvidenceFile", backref="travel", lazy=True
     )
 
     def __repr__(self):
@@ -74,6 +93,15 @@ class EvidenceFile(db.Model):
     __tablename__ = "evidence_file"
 
     id = db.Column(db.Integer, primary_key=True)
+    @classmethod
+    def in_year(cls, year):
+        """Keep the original tag; also find evidence via its linked stay."""
+        from app.tax_year import tax_year_range
+        start, end = tax_year_range(year)
+        return (cls.tax_year == year) | cls.travel_id.in_(
+            db.select(Travel.id).where(Travel.in_period(start, end))
+        )
+
     travel_id = db.Column(
         db.Integer, db.ForeignKey("travel.id"), nullable=True
     )
@@ -83,7 +111,7 @@ class EvidenceFile(db.Model):
     category = db.Column(db.String(100), nullable=True)
     tags = db.Column(db.String(500), nullable=True)  # comma-separated
     uploaded_at = db.Column(
-        db.DateTime, default=lambda: datetime.datetime.utcnow()
+        db.DateTime, default=lambda: datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
     )
     tax_year = db.Column(db.String(9), nullable=True)  # e.g. '2026-2027'
 
@@ -98,7 +126,7 @@ class AnnualStatement(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     tax_year = db.Column(db.String(9), nullable=False)
     generated_at = db.Column(
-        db.DateTime, default=lambda: datetime.datetime.utcnow()
+        db.DateTime, default=lambda: datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
     )
     filename = db.Column(db.String(255), nullable=False)
     file_hash = db.Column(db.String(64), nullable=False)

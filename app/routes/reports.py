@@ -11,7 +11,6 @@ from flask import (
     flash,
     current_app,
     send_from_directory,
-    make_response,
 )
 
 import base64
@@ -22,11 +21,9 @@ from app.config_manager import get_config
 from app.tax_year import (
     current_tax_year,
     tax_year_range,
-    all_tax_years_between,
-    _parse_label,
 )
-from app.profiles import get_profile_for_tax_year, compute_risk_status, risk_badge_class
-from app.uk_midnights import compute_uk_midnights_for_tax_year
+from app.profiles import get_profile_for_tax_year
+from app.ledger import year_ledger, planning_status
 
 reports_bp = Blueprint("reports", __name__)
 
@@ -58,46 +55,31 @@ def _encode_evidence_files(evidence_files, vault_path):
         encoded.append(entry)
     return encoded
 
-def _get_available_tax_years():
-    """Get list of tax years with data."""
-    from app.tax_year import tax_year_label as ty_label
-    travels = Travel.query.order_by(Travel.arrival_date).all()
-    years = set()
-    years.add(current_tax_year())
-    for t in travels:
-        years.add(ty_label(t.arrival_date))
-        if t.return_date:
-            years.add(ty_label(t.return_date))
-    return sorted(years)
-
-
 def _generate_statement_html(tax_year_label_str: str) -> str:
     """Generate the HTML content for an annual statement."""
     config = get_config()
     start, end = tax_year_range(tax_year_label_str)
 
     travels = Travel.query.order_by(Travel.arrival_date).all()
-    midnight_data = compute_uk_midnights_for_tax_year(tax_year_label_str, travels)
+    midnight_data = year_ledger(tax_year_label_str, travels)
 
     profile = get_profile_for_tax_year(tax_year_label_str, config)
     risk_status = "N/A"
     if profile:
-        risk_status = compute_risk_status(midnight_data["total"], profile)
+        risk_status = planning_status(midnight_data, profile)
 
-    # UK stays within this tax year
-    uk_stays = (
-        Travel.query.filter(
-            Travel.is_uk == True,
-            Travel.arrival_date >= start,
-            Travel.arrival_date <= end,
-        )
-        .order_by(Travel.arrival_date)
-        .all()
-    )
+    # Show original dates, clipping the duration to completed nights in the year.
+    cutoff = min(end + datetime.timedelta(days=1), midnight_data["as_of"])
+    uk_stays = []
+    for stay in travels:
+        if stay.is_uk:
+            nights = (min(stay.return_date or cutoff, cutoff) - max(stay.arrival_date, start)).days
+            if nights > 0:
+                uk_stays.append((stay, nights))
 
     # Evidence for this tax year
     evidence_files = (
-        EvidenceFile.query.filter(EvidenceFile.tax_year == tax_year_label_str)
+        EvidenceFile.query.filter(EvidenceFile.in_year(tax_year_label_str))
         .order_by(EvidenceFile.category, EvidenceFile.uploaded_at)
         .all()
     )
@@ -110,7 +92,7 @@ def _generate_statement_html(tax_year_label_str: str) -> str:
             evidence_by_cat[cat] = []
         evidence_by_cat[cat].append(ef)
 
-    now = datetime.datetime.utcnow()
+    now = datetime.datetime.now(datetime.timezone.utc)
 
     # Encode evidence files for embedding in statement
     vault_path = current_app.config["VAULT_PATH"]
@@ -140,7 +122,7 @@ def list_reports():
     statements = AnnualStatement.query.order_by(
         AnnualStatement.generated_at.desc()
     ).all()
-    available_years = _get_available_tax_years()
+    available_years = Travel.available_years()
 
     return render_template(
         "reports.html",
@@ -165,27 +147,27 @@ def generate_report():
     reports_dir = os.path.join(vault_path, "reports")
     os.makedirs(reports_dir, exist_ok=True)
 
-    timestamp = datetime.datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+    timestamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d_%H%M%S_%f")
     filename = f"statement_{tax_year_label_str}_{timestamp}.html"
     filepath = os.path.join(reports_dir, filename)
 
-    with open(filepath, "w", encoding="utf-8") as f:
-        f.write(html_content)
+    content = html_content.encode("utf-8")
+    with open(filepath, "xb") as f:
+        f.write(content)
+    file_hash = hashlib.sha256(content).hexdigest()
 
-    # Compute hash
-    file_hash = hashlib.sha256(html_content.encode("utf-8")).hexdigest()
-
-    # Try PDF generation
-    pdf_filename = None
+    # Only publish a finished PDF. HTML stays downloadable on renderer failure.
+    pdf_path = filepath.removesuffix(".html") + ".pdf"
+    pending = pdf_path + ".part"
     try:
         from weasyprint import HTML
-        pdf_filename = f"statement_{tax_year_label_str}_{timestamp}.pdf"
-        pdf_path = os.path.join(reports_dir, pdf_filename)
-        HTML(string=html_content).write_pdf(pdf_path)
-    except ImportError:
-        pass  # WeasyPrint not available, HTML only
+        HTML(string=html_content).write_pdf(pending)
+        os.replace(pending, pdf_path)
+        pdf_ready = True
     except Exception:
-        pass  # PDF generation failed, continue with HTML
+        pdf_ready = False
+        if os.path.isfile(pending):
+            os.remove(pending)
 
     # Save record
     statement = AnnualStatement(
@@ -197,9 +179,8 @@ def generate_report():
     db.session.commit()
 
     msg = f"Statement generated for {tax_year_label_str}."
-    if pdf_filename:
-        msg += " PDF version also created."
-    flash(msg, "success")
+    msg += " PDF version also created." if pdf_ready else " HTML only: PDF generation failed."
+    flash(msg, "success" if pdf_ready else "warning")
     return redirect(url_for("reports.list_reports"))
 
 

@@ -1,12 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Dashboard — DayTracker<!-- Per-Country Midnight Breakdown -->
-<div class="row mb-4">
-    <div class="col-12">
-        {% include '_country_breakdown.html' %}
-    </div>
-</div>
-
-{% endblock %}
+{% block title %}Dashboard — DayTracker{% endblock %}
 
 {% block content %}
 <div class="row mb-4">
@@ -15,6 +8,48 @@
         <p class="text-muted">Tax Year {{ tax_year }} &mdash; {{ start.strftime('%d %b %Y') }} to {{ end.strftime('%d %b %Y') }}</p>
     </div>
 </div>
+
+<section class="card border-0 shadow-sm mb-4" aria-labelledby="night-heading">
+    <div class="card-body">
+        <div class="d-flex flex-wrap align-items-baseline justify-content-between gap-2 mb-3">
+            <h3 id="night-heading" class="h5 mb-0">{{ ledger.past|length }} completed nights</h3>
+            <span class="small text-muted">{% if ledger.past %}Through {{ (ledger.past|max).strftime('%d %b %Y') }} · {% endif %}London time</span>
+        </div>
+        <dl class="row row-cols-2 row-cols-md-4 g-2 mb-3">
+            {% for key, label in [('uk','UK'), ('isle_of_man','Isle of Man'), ('other','Other'), ('unassigned','Unassigned')] %}
+            <div class="col"><div class="rounded p-3 h-100 {{ 'bg-warning-subtle' if key == 'unassigned' and ledger.gaps else 'bg-body-tertiary' }}">
+                <dt class="small fw-medium">{{ label }}</dt>
+                <dd class="fs-2 fw-semibold mb-0">{{ ledger.completed[key] }}</dd>
+            </div></div>
+            {% endfor %}
+        </dl>
+        <p class="mb-2"><strong>{{ ledger.planned_uk }} planned UK nights</strong> from tonight to 5 April · {{ ledger.total + ledger.planned_uk }} UK nights including plans</p>
+        {% if profile and ledger.planned_uk and projected_status in ['AMBER', 'RED'] %}
+        <p class="alert alert-warning mb-2">Including plans, your UK count {{ 'reaches or exceeds' if projected_status == 'RED' else 'is close to' }} your target of {{ profile.target_midnights }} nights.</p>
+        {% endif %}
+        <p class="small text-muted mb-0">Nights are labelled by their start date. A stay without a return counts through last night only. Missing nights have no assumed location.</p>
+        {% if ledger.review %}
+        <hr>
+        <h4 class="h6">Review your record</h4>
+        {% for stay in ledger.conflicts %}
+        <p>{{ stay.destination_country }} · {{ stay.arrival_date.strftime('%d %b %Y') }} · <a href="{{ url_for('travels.edit_travel', travel_id=stay.id) }}">Check UK Stay</a> — the count uses the saved flag.</p>
+        {% endfor %}
+        {% for stay in ledger.open_stays %}
+        <p class="mb-2">{{ stay.destination_country }} from {{ stay.arrival_date.strftime('%d %b %Y') }} · <a href="{{ url_for('travels.edit_travel', travel_id=stay.id) }}">Confirm return</a></p>
+        {% endfor %}
+        {% if ledger.overlaps %}<p>Overlapping destinations need review. UK stays take priority in the provisional count.</p>{% endif %}
+        {% for gap in ledger.gaps %}
+        <div class="d-flex align-items-center flex-wrap gap-2 justify-content-between py-2 border-top">
+            <span>{{ gap.start.strftime('%d %b %Y') }}{% if gap.nights > 1 %} – {{ gap.end.strftime('%d %b %Y') }}{% endif %} · {{ gap.nights }} unassigned night{{ 's' if gap.nights != 1 }}</span>
+            <a class="btn btn-sm btn-outline-primary" href="{{ url_for('travels.add_travel', arrival_date=gap.start.isoformat(), return_date=gap.until.isoformat()) }}">Review dates</a>
+        </div>
+        {% endfor %}
+        {% endif %}
+        <details class="mt-3"><summary class="text-primary">Country breakdown</summary>
+            {% include '_country_breakdown.html' %}
+        </details>
+    </div>
+</section>
 
 <!-- Workflow Guide -->
 <div class="row mb-4">
@@ -60,7 +95,7 @@
                 {{ warning.trip_a.destination }} ({{ warning.trip_a.arrival.strftime('%d %b %Y') }} &ndash; {{ warning.trip_a.return_date.strftime('%d %b %Y') if warning.trip_a.return_date else 'ongoing' }})
                 conflicts with
                 {{ warning.trip_b.destination }} ({{ warning.trip_b.arrival.strftime('%d %b %Y') }} &ndash; {{ warning.trip_b.return_date.strftime('%d %b %Y') if warning.trip_b.return_date else 'ongoing' }})
-                &mdash; overlapping dates: {{ warning.overlap_start.strftime('%d %b %Y') }} to {{ warning.overlap_end.strftime('%d %b %Y') }}
+                &mdash; overlap (end excluded): {{ warning.overlap_start.strftime('%d %b %Y') }} to {{ warning.overlap_end.strftime('%d %b %Y') }}
             </div>
         </div>
         {% endfor %}
@@ -88,7 +123,7 @@
 
                 <p class="text-muted small mb-3">
                     <i class="bi bi-info-circle"></i>
-                    Planning basis: accommodation tie only; no UK workdays assumed; targets include safety buffer.
+                    Planning thresholds only, not a residency determination. {% if ledger.review %}Totals are provisional until you review the entries above.{% endif %}
                 </p>
 
                 <table class="table table-sm table-bordered">
@@ -102,9 +137,10 @@
                             <td class="text-end">{{ profile.target_midnights }}</td>
                         </tr>
                         <tr>
-                            <td>Statutory Limit</td>
+                            <td>Configured limit</td>
                             <td class="text-end">{{ profile.stat_limit_midnights }}</td>
                         </tr>
+                        {% if not ledger.review and ledger.past %}
                         <tr>
                             <td>Remaining to Target</td>
                             <td class="text-end
@@ -113,9 +149,10 @@
                             </td>
                         </tr>
                         <tr>
-                            <td>Remaining to Stat Limit</td>
+                            <td>Remaining to configured limit</td>
                             <td class="text-end">{{ profile.stat_limit_midnights - midnights_used }}</td>
                         </tr>
+                        {% endif %}
                         <tr>
                             <td>Buffer</td>
                             <td class="text-end">{{ profile.buffer }}</td>
@@ -130,7 +167,7 @@
                         <div class="progress-bar
                             {% if risk_status == 'GREEN' %}bg-success
                             {% elif risk_status == 'AMBER' %}bg-warning
-                            {% else %}bg-danger{% endif %}"
+                            {% elif risk_status == 'RED' %}bg-danger{% else %}bg-secondary{% endif %}"
                             role="progressbar"
                             style="width: {{ used_pct }}%"
                             title="Used: {{ midnights_used }}">
@@ -152,7 +189,7 @@
                     </p>
                     <p class="mb-0 small text-muted">
                         The current tax year ({{ tax_year }}) is before your first full non-resident year,
-                        so no midnight limits apply yet.
+                        so no planning target is displayed.
                     </p>
                 </div>
 
@@ -182,7 +219,7 @@
                 <p class="small text-muted mb-0">
                     <i class="bi bi-lightbulb"></i>
                     <strong>Tip:</strong> You can still log travel during this period.
-                    Midnights will be counted once your first non-resident tax year begins.
+                    Completed nights are still shown above.
                 </p>
                 {% else %}
                 <div class="alert alert-warning mb-0">
@@ -220,7 +257,7 @@
                             <td class="text-end">{{ tnr_data.target_completion }}</td>
                         </tr>
                         <tr>
-                            <td>TNR Safe Date</td>
+                            <td>Projected milestone</td>
                             <td class="text-end fw-bold text-success">
                                 {{ tnr_data.safe_date.strftime('%d %B %Y') }}
                             </td>
@@ -274,8 +311,7 @@
     <div class="col-md-4 mb-4">
         <div class="card border-0 shadow-sm text-center">
             <div class="card-body">
-                <h3 class="text-primary">{{ midnights_used }}</h3>
-                <p class="text-muted mb-0">UK Midnights This Tax Year</p>
+                <a class="btn btn-primary" href="{{ url_for('travels.add_travel') }}">Add a stay</a>
             </div>
         </div>
     </div>

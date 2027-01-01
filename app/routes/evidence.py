@@ -1,11 +1,14 @@
 """Evidence vault routes — upload, list, download evidence files."""
 import hashlib
+import secrets
 import os
 import uuid
 from flask import (
     Blueprint,
     render_template,
     request,
+    session,
+    abort,
     redirect,
     url_for,
     flash,
@@ -42,18 +45,24 @@ def list_evidence():
     if filter_category:
         query = query.filter(EvidenceFile.category == filter_category)
     if filter_ty:
-        query = query.filter(EvidenceFile.tax_year == filter_ty)
+        try:
+            query = query.filter(EvidenceFile.in_year(filter_ty))
+        except ValueError:
+            return "Invalid tax year", 400
     if filter_travel:
         query = query.filter(EvidenceFile.travel_id == int(filter_travel))
 
     files = query.all()
     travels = Travel.query.order_by(Travel.arrival_date.desc()).all()
 
-    tax_years = _get_available_tax_years()
+    tax_years = sorted(set(_get_available_tax_years()) | {
+        year for year, in db.session.query(EvidenceFile.tax_year).distinct() if year
+    })
 
     return render_template(
         "evidence.html",
         files=files,
+        link_token=session.setdefault("link_token", secrets.token_hex(32)),
         tax_years=tax_years,
         categories=EVIDENCE_CATEGORIES,
         travels=travels,
@@ -75,6 +84,9 @@ def upload_evidence():
     tags = request.form.get("tags", "").strip()
     tax_year = request.form.get("tax_year", "").strip() or current_tax_year()
     travel_id = request.form.get("travel_id", "").strip()
+    if travel_id and not valid_trip(travel_id):
+        flash("Trip not found. Select a current travel record.", "warning")
+        return redirect(url_for("evidence.list_evidence"))
     travel_id = int(travel_id) if travel_id else None
 
     vault_path = current_app.config["VAULT_PATH"]
@@ -111,6 +123,28 @@ def upload_evidence():
 
     db.session.commit()
     flash(f"{count} file(s) uploaded successfully.", "success")
+    return redirect(url_for("evidence.list_evidence"))
+
+
+def valid_trip(value):
+    return (value.isascii() and value.isdecimal() and len(value) <= 18
+            and db.session.get(Travel, int(value)) is not None)
+
+
+@evidence_bp.route("/link/<int:file_id>", methods=["POST"])
+def change_link(file_id):
+    token = session.get("link_token")
+    supplied = request.form.get("link_token", "")
+    if not token or not supplied.isascii() or not secrets.compare_digest(token, supplied):
+        abort(403)
+    evidence = db.session.get(EvidenceFile, file_id)
+    target = request.form.get("travel_id")
+    if evidence is None or target is None or (target and not valid_trip(target)):
+        flash("Select an existing file and trip. No link changed.", "warning")
+    else:
+        evidence.travel = db.session.get(Travel, int(target)) if target else None
+        db.session.commit()
+        flash("Travel link updated. The original file and tax year are unchanged.", "success")
     return redirect(url_for("evidence.list_evidence"))
 
 

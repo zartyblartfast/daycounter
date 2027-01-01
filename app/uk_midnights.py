@@ -7,7 +7,7 @@ departure date does NOT count (they leave that day, so they are not in
 the UK at midnight).
 """
 import datetime
-from typing import Dict, List, Any
+from typing import Dict, Any
 
 from app.tax_year import tax_year_range
 
@@ -219,7 +219,7 @@ def compute_country_breakdown(day_details: dict) -> list:
     return result
 
 
-def detect_overlaps(travels) -> list:
+def detect_overlaps(travels, today=None) -> list:
     """Detect overlapping travel records with different destinations.
 
     Two trips overlap when they have DIFFERENT destinations and their
@@ -238,7 +238,9 @@ def detect_overlaps(travels) -> list:
             - 'overlap_end': datetime.date  (exclusive)
             - 'message': human-readable warning string
     """
-    today = datetime.date.today()
+    if today is None:
+        from app.tax_year import london_today
+        today = london_today()
     warnings = []
 
     # Normalise travel records into a uniform list of dicts

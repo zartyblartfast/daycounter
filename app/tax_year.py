@@ -4,6 +4,7 @@ UK tax year runs from 6 April to 5 April of the following year.
 Label format: 'YYYY-YYYY' e.g. '2026-2027' means 6 Apr 2026 – 5 Apr 2027.
 """
 import datetime
+from zoneinfo import ZoneInfo
 from typing import Tuple, List
 
 
@@ -81,15 +82,19 @@ def all_tax_years_between(start_label: str, end_label: str) -> List[str]:
     return result
 
 
+def london_today():
+    return datetime.datetime.now(ZoneInfo("Europe/London")).date()
+
+
 def current_tax_year() -> str:
     """Return the tax year label for today."""
-    return tax_year_label(datetime.date.today())
+    return tax_year_label(london_today())
 
 
 def days_remaining_in_tax_year(label: str, from_date: datetime.date | None = None) -> int:
     """Return number of days remaining in the tax year from from_date (default today)."""
     if from_date is None:
-        from_date = datetime.date.today()
+        from_date = london_today()
     end = tax_year_end(label)
     delta = (end - from_date).days
     return max(delta, 0)
